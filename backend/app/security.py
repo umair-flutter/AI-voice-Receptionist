@@ -31,13 +31,15 @@ def verify_api_key(x_api_key: str | None = Header(default=None)) -> None:
         raise HTTPException(401, "Invalid API key")
 
 
-def verify_cron(x_cron_secret: str | None = Header(default=None)) -> None:
+def verify_cron(x_cron_secret: str | None = Header(default=None), authorization: str | None = Header(default=None)) -> None:
     secret = get_settings().cron_secret
     if not secret:
         if get_settings().is_production:
             raise HTTPException(500, "CRON_SECRET must be set in production")
         return
-    if not x_cron_secret or not hmac.compare_digest(x_cron_secret, secret):
+    # X-Cron-Secret header, or `Authorization: Bearer <secret>` (what Vercel Cron sends).
+    supplied = x_cron_secret or (authorization[7:] if authorization and authorization.lower().startswith("bearer ") else None)
+    if not supplied or not hmac.compare_digest(supplied, secret):
         raise HTTPException(401, "Invalid cron secret")
 
 

@@ -4,13 +4,14 @@ Production: point DATABASE_URL at Supabase Postgres
   postgresql+psycopg://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
 Local dev / tests: SQLite.
 """
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from .config import get_settings
 
@@ -35,6 +36,13 @@ def configure_database(url: str) -> Engine:
         url = "postgresql+psycopg://" + url[len("postgres://"):]
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    if url.startswith("postgresql"):
+        if os.environ.get("VERCEL"):
+            # Serverless: no long-lived pool per instance; Supabase's pooler does the pooling.
+            kwargs["poolclass"] = NullPool
+        if ":6543/" in url:
+            # Supabase transaction pooler (port 6543) does not support prepared statements.
+            kwargs["connect_args"] = {"prepare_threshold": None}
     _engine = create_engine(url, **kwargs)
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, autoflush=False)
     return _engine

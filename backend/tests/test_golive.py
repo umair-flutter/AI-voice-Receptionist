@@ -186,3 +186,25 @@ def test_go_live_env_helpers(tmp_path, monkeypatch):
     assert go_live.read_env(env)["PUBLIC_BASE_URL"] == "https://x.trycloudflare.com"
     assert go_live.TUNNEL_RE.search("INF |  https://quiet-river-12ab.trycloudflare.com  |").group(0) \
         == "https://quiet-river-12ab.trycloudflare.com"
+
+
+# ---------------------------------------------------------------- Vercel deployment
+def test_reminders_job_accepts_vercel_cron_bearer(client):
+    assert client.get("/jobs/reminders", headers={"Authorization": "Bearer cron"}).status_code == 200
+    assert client.post("/jobs/reminders", headers={"X-Cron-Secret": "cron"}).status_code == 200
+    assert client.get("/jobs/reminders", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/jobs/reminders").status_code == 401
+
+
+def test_postgres_engine_options_for_serverless(monkeypatch):
+    from sqlalchemy.pool import NullPool
+    from app import db as dbmod
+
+    captured = {}
+    monkeypatch.setattr(dbmod, "create_engine", lambda url, **kw: captured.update(url=url, **kw) or object())
+    monkeypatch.setattr(dbmod, "sessionmaker", lambda **kw: None)
+    monkeypatch.setenv("VERCEL", "1")
+    dbmod.configure_database("postgresql://u:p@aws-0-x.pooler.supabase.com:6543/postgres")
+    assert captured["url"].startswith("postgresql+psycopg://")
+    assert captured["poolclass"] is NullPool and captured["connect_args"] == {"prepare_threshold": None}
+    dbmod.configure_database("sqlite://")  # restore for other tests
